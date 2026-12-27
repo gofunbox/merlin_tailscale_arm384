@@ -24,7 +24,8 @@
 <script type="text/javascript" src="/js/table/table.js"></script>
 <script type="text/javascript" src="/switcherplugin/jquery.iphone-switch.js"></script>
 <script type="text/javascript" src="/res/softcenter.js"></script>
-<script type="text/javascript" src="/res/tailscale_auth.js?v=1.80.3.1"></script>
+<script type="text/javascript" src="/res/tailscale_auth.js?v=1.80.3.2"></script>
+<script type="text/javascript" src="/res/tailscale_route.js?v=1.80.3.2"></script>
 <script type="text/javascript" src="/help.js"></script>
 <style>
 a:focus {
@@ -220,6 +221,7 @@ input[type=button]:focus {
 <script>
 var odm = '<% nvram_get("productid"); %>'
 var lan_ipaddr = "<% nvram_get(lan_ipaddr); %>"
+var lan_netmask = "<% nvram_get(lan_netmask); %>"
 var params_chk = ['tailscale_enable', 'tailscale_ipv4_enable', 'tailscale_ipv6_enable'];
 var	refresh_flag;
 var count_down;
@@ -247,11 +249,13 @@ function get_dbus_data(){
 		success: function(data) {
 			dbus = data.result[0];
 			conf2obj();
+			tailscaleRouteInitFromDbus();
 			register_event();
 			tailscaleAuthRefresh();
 			if(dbus["tailscale_enable"] == "1"){
 				get_proces_status();
 				get_tcnets_status();
+				tailscaleRouteRefresh();
 				show_hide_element();
 			}
 		}
@@ -272,6 +276,7 @@ function show_hide_element(){
 	E("tailscale_status_tr").style.display = "";
 	E("tailscale_state_tr").style.display = "";
 	E("tailscale_console_tr").style.display = "";
+	E("tailscale_route_div").style.display = "";
 	E("tailscale_jion_btn_div").style.display = "";
 	//E("tailscale_main2").style.display = "";
 }
@@ -472,6 +477,10 @@ function get_log(flag){
 						count_down = -1;
 						refresh_flag = 0;
 					}else{
+						if(E("tailscale_enable").checked && E("tailscale_route_enable") && E("tailscale_route_enable").checked){
+							dbus["tailscale_enable"] = "1";
+							tailscaleRouteApply(true);
+						}
 						count_down = 6;
 						refresh_flag = 1;
 					}
@@ -595,6 +604,15 @@ function open_alist_hint(itemNum) {
 		statusmenu += "&nbsp;&nbsp;&nbsp;&nbsp;2. alist二进制程序下载自alist的github项目release页面的alist-linux-arm64版本。<br/><br/>"
 		statusmenu += "&nbsp;&nbsp;&nbsp;&nbsp;3.目前只支持hnd机型中的armv8机型，比如cpu型号为BCM4906、BCM4908、BCM4912等armv8机型。<br/><br/>"
 		_caption = "运行状态";
+	}
+	if (itemNum == 3) {
+		width = "600px";
+		statusmenu = "&nbsp;&nbsp;&nbsp;&nbsp;1. <b>宣告本地子网</b>：将本路由器下的局域网网段（如 192.168.50.0/24）广播给 Tailnet，外网设备可访问家里电视/NAS 等设备。保存后需到 Admin console 批准对应路由。<br/><br/>"
+		statusmenu += "&nbsp;&nbsp;&nbsp;&nbsp;2. <b>接受远端路由</b>：等价于 --accept-routes，访问其他 Tailscale 节点宣告的远端网段时<b>必须勾选此项</b>（让 tailscaled 写入 WireGuard AllowedIPs）。AC68U 等 Linux 2.6.36 老内核若策略路由表 52 不生效，请保持勾选并配合下方“手动静态路由”使用。<br/><br/>"
+		statusmenu += "&nbsp;&nbsp;&nbsp;&nbsp;3. <b>手动静态路由</b>：配合“接受远端路由”使用，直接向 Linux 2.6.36 内核写入经由 tailscale0 的静态路由（如远端 NAS 所在网段），多个网段用英文逗号分隔。<br/><br/>"
+		statusmenu += "&nbsp;&nbsp;&nbsp;&nbsp;4. <b>局域网设备直通</b>：放行局域网与 tailscale0 双向转发并启用 NAT 伪装，让局域网内的电视/盒子无需安装 Tailscale 客户端即可直接访问 Tailscale 节点和远端网段。<br/><br/>"
+		_caption = "子网路由说明";
+		return overlib(statusmenu, OFFSETX, -160, OFFSETY, 10, RIGHT, STICKY, WIDTH, 'width', CAPTION, _caption, CLOSETITLE, '');
 	}
 
 	return overlib(statusmenu, OFFSETX, 10, OFFSETY, 10, RIGHT, STICKY, WIDTH, 'width', CAPTION, _caption, CLOSETITLE, '');
@@ -766,6 +784,59 @@ function mOut(obj){
 														<input type="checkbox" id="tailscale_ipv4_enable" style="vertical-align:middle;" checked="true">
 														ipv6
 														<input type="checkbox" id="tailscale_ipv6_enable" style="vertical-align:middle;" checked="true">
+													</td>
+												</tr>
+											</table>
+										</div>
+										<div id="tailscale_route_div" style="margin-top:10px;display:none;">
+											<table width="100%" border="1" align="center" cellpadding="4" cellspacing="0" class="FormTable">
+												<thead>
+													<tr>
+														<td colspan="2"><a onmouseover="mOver(this, 3)" onmouseout="mOut(this)" class="hintstyle" href="javascript:void(0);">tailscale - 子网路由（Subnet Router）</a></td>
+													</tr>
+												</thead>
+												<tr>
+													<th>开启子网路由</th>
+													<td>
+														<input type="checkbox" id="tailscale_route_enable" onchange="tailscaleRouteToggleFields();" style="vertical-align:middle;" />
+														<span style="margin-left:6px;">开启后可配置宣告本地网段、接收远端路由及局域网设备直通</span>
+													</td>
+												</tr>
+												<tr>
+													<th>宣告本地子网</th>
+													<td>
+														<input type="text" id="tailscale_advertise_routes" class="input_ss_table" style="width:260px;" placeholder="例如：192.168.50.0/24（逗号分隔）" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
+														<input type="button" id="tailscale_fill_lan_btn" class="ks_btn" style="width:auto;padding:5px 10px;margin-left:6px;" value="填入本机网段" onclick="tailscaleRouteFillLan();" />
+														<div style="margin-top:4px;color:#CCC;">允许外网 Tailscale 设备访问本路由器下设备；保存后需在 Admin console 批准。</div>
+													</td>
+												</tr>
+												<tr>
+													<th>接受远端路由</th>
+													<td>
+														<input type="checkbox" id="tailscale_accept_routes" style="vertical-align:middle;" />
+														<span style="margin-left:6px;">访问远端网段需开启此项（RouteAll / --accept-routes）；Linux 2.6.36 老内核请配合下方手动静态路由使用</span>
+													</td>
+												</tr>
+												<tr>
+													<th>手动静态路由（可选）</th>
+													<td>
+														<input type="text" id="tailscale_extra_routes" class="input_ss_table" style="width:360px;" placeholder="例如：192.168.10.0/24（逗号分隔，经 tailscale0 转发）" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
+														<div style="margin-top:4px;color:#CCC;">专为 Linux 2.6.36 老内核提供稳定静态路由，不写死任何网段，停用时自动清理。</div>
+													</td>
+												</tr>
+												<tr>
+													<th>局域网设备直通</th>
+													<td>
+														<input type="checkbox" id="tailscale_lan_masquerade" checked="checked" style="vertical-align:middle;" />
+														<span style="margin-left:6px;">自动配置 LAN ↔ tailscale0 双向转发与 NAT 伪装（电视/内网设备免装客户端直通）</span>
+													</td>
+												</tr>
+												<tr>
+													<th>应用与状态</th>
+													<td>
+														<input type="button" class="button_gen" id="tailscale_route_apply" value="保存并应用子网路由" onclick="tailscaleRouteApply();" />
+														<input type="button" class="button_gen" id="tailscale_route_refresh" value="刷新路由状态" onclick="tailscaleRouteRefresh();" />
+														<div id="tailscale_route_status" style="white-space:pre-wrap;word-break:break-all;color:#FC0;margin-top:8px;"></div>
 													</td>
 												</tr>
 											</table>

@@ -3,11 +3,13 @@ source /koolshare/scripts/base.sh
 alias echo_date='echo 【$(TZ=UTC-8 date -R +%Y年%m月%d日\ %X)】:'
 
 echo_date "删除tailscale插件相关文件！"
+[ -x /koolshare/scripts/tailscale_route.sh ] && /koolshare/scripts/tailscale_route.sh cli clear >/dev/null 2>&1
 rm -rf /tmp/tailscale* >/dev/null 2>&1
 rm -rf /jffs/opt/bin/tailscale* >/dev/null 2>&1
 rm -rf /koolshare/bin/tailscale* >/dev/null 2>&1
 rm -rf /koolshare/res/icon-tailscale.png >/dev/null 2>&1
 rm -f /koolshare/res/tailscale_auth.js >/dev/null 2>&1
+rm -f /koolshare/res/tailscale_route.js >/dev/null 2>&1
 rm -rf /koolshare/scripts/tailscale_* >/dev/null 2>&1
 rm -rf /koolshare/scripts/uninstall_tailscale.sh >/dev/null 2>&1
 rm -rf /koolshare/webs/Module_tailscale.asp >/dev/null 2>&1

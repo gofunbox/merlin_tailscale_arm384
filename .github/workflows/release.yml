@@ -24,11 +24,12 @@ jobs:
           persist-credentials: false
       - name: Check shell and login behavior
         run: |
-          for script in build.sh tailscale/install.sh tailscale/uninstall.sh tailscale/scripts/*.sh; do
+          for script in build.sh tailscale/install.sh tailscale/uninstall.sh tailscale/scripts/*.sh tailscale/init.d/*.sh; do
             sh -n "$script"
           done
           python3 -m unittest discover -s tests -p 'test_*.py' -v
           node tests/test_auth_ui.js
+          node tests/test_route_ui.js
       - name: Build small installer
         run: ./build.sh
       - uses: actions/upload-artifact@v7

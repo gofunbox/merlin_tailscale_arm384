@@ -8,7 +8,22 @@ case "$VERSION" in
     *) echo "Unsupported Tailscale version: $VERSION" >&2; exit 1 ;;
 esac
 mkdir -p "$DEST"
-WORK=$(mktemp -d "$DEST/.download.XXXXXX")
+make_temp_dir() {
+    base=$1
+    if command -v mktemp >/dev/null 2>&1; then
+        mktemp -d "${base}.XXXXXX"
+        return $?
+    fi
+    try="${base}.$$.$(date +%s 2>/dev/null || echo 0)"
+    i=0
+    while ! mkdir "$try" 2>/dev/null; do
+        i=$((i + 1))
+        [ "$i" -lt 100 ] || return 1
+        try="${base}.$$.$i"
+    done
+    printf '%s\n' "$try"
+}
+WORK=$(make_temp_dir "$DEST/.download")
 trap 'rm -rf "$WORK"' EXIT
 trap 'exit 1' HUP INT TERM
 UPSTREAM="tailscale_${VERSION}_arm"

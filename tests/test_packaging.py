@@ -71,7 +71,8 @@ cp "$TEST_ARCHIVE" "$out"
             self.assertIsNotNone(t.getmember('tailscale/scripts/tailscale_download.sh'))
             self.assertEqual(t.extractfile('tailscale/tailscale.version').read(), b'1.80.3\n')
         md5 = hashlib.md5(package.read_bytes()).hexdigest()
-        self.assertEqual((self.root / 'dist/version').read_text().splitlines(), ['1.80.3.1', md5])
+        expected_ver = (self.root / 'tailscale/version').read_text().strip()
+        self.assertEqual((self.root / 'dist/version').read_text().splitlines(), [expected_ver, md5])
         self.assertEqual(json.loads((self.root / 'dist/config.json.js').read_text())['md5'], md5)
         self.assertFalse((self.root / 'tailscale.tar.gz').exists())
 
@@ -115,10 +116,11 @@ cp "$TEST_ARCHIVE" "$out"
 
     def prepare(self):
         source = (self.root / 'tailscale/install.sh').read_text()
+        helper = re.search(r'make_temp_dir\(\)\{.*?\n\}', source, re.S).group()
         function = re.search(r'prepare_binaries\(\)\{.*?\n\}', source, re.S).group()
         runner = 'DIR="$TEST_MODULE"\nDOWNLOAD_DIR=\nBIN_DIR=\n'
         runner += 'trap \'[ -z "$DOWNLOAD_DIR" ] || rm -rf "$DOWNLOAD_DIR"\' EXIT\n'
-        runner += 'echo_date() { echo "$@"; }\n' + function + '\nprepare_binaries\n'
+        runner += 'echo_date() { echo "$@"; }\n' + helper + '\n' + function + '\nprepare_binaries\n'
         return subprocess.run(['bash', '-c', runner], env=dict(self.env, TEST_MODULE=str(self.root / 'tailscale')),
                               capture_output=True, text=True)
 

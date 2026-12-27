@@ -122,14 +122,37 @@ install_ui(){
 	fi
 }
 
+make_temp_dir(){
+	local BASE=$1
+	if command -v mktemp >/dev/null 2>&1; then
+		mktemp -d "${BASE}.XXXXXX"
+		return $?
+	fi
+	local TRY="${BASE}.$$.$(date +%s 2>/dev/null || echo 0)"
+	local I=0
+	while ! mkdir "$TRY" 2>/dev/null; do
+		I=$((I + 1))
+		[ "$I" -lt 100 ] || return 1
+		TRY="${BASE}.$$.$I"
+	done
+	printf '%s\n' "$TRY"
+}
+
 prepare_binaries(){
 	local CLIENT_VERSION=$(cat "${DIR}/tailscale.version")
 	if [ -s "${DIR}/bin/tailscale" ] && [ -s "${DIR}/bin/tailscaled" ];then
 		BIN_DIR="${DIR}/bin"
 		echo_date "使用完整离线包中附带的 Tailscale ${CLIENT_VERSION} 程序。"
+	elif [ -x "/koolshare/bin/tailscale" ] && [ -x "/koolshare/bin/tailscaled" ] \
+		&& [ "$(/koolshare/bin/tailscale version 2>/dev/null | sed -n '1p')" = "$CLIENT_VERSION" ] \
+		&& [ "$(/koolshare/bin/tailscaled --version 2>/dev/null | sed -n '1p')" = "$CLIENT_VERSION" ];then
+		DOWNLOAD_DIR=$(make_temp_dir /tmp/tailscale-reuse) || exit 1
+		cp -f /koolshare/bin/tailscale /koolshare/bin/tailscaled "$DOWNLOAD_DIR/" || exit 1
+		BIN_DIR="$DOWNLOAD_DIR"
+		echo_date "复用路由器已安装的 Tailscale ${CLIENT_VERSION} 程序，无需重复下载。"
 	else
 		echo_date "当前是小体积安装包，开始下载官方程序；下载完成前不会停止现有插件。"
-		DOWNLOAD_DIR=$(mktemp -d /tmp/tailscale-download.XXXXXX) || exit 1
+		DOWNLOAD_DIR=$(make_temp_dir /tmp/tailscale-download) || exit 1
 		BIN_DIR="$DOWNLOAD_DIR"
 		if ! sh "${DIR}/scripts/tailscale_download.sh" "$CLIENT_VERSION" "$BIN_DIR";then
 			echo_date "下载失败，现有插件保持不变。请检查路由器 DNS/时间/网络，或使用 Release 的 tailscale-full.tar.gz。"
@@ -163,6 +186,7 @@ install_now(){
 	rm -rf /koolshare/bin/tailscale* >/dev/null 2>&1
 	rm -rf /koolshare/res/icon-tailscale.png >/dev/null 2>&1
 	rm -f /koolshare/res/tailscale_auth.js >/dev/null 2>&1
+	rm -f /koolshare/res/tailscale_route.js >/dev/null 2>&1
 	rm -rf /koolshare/scripts/tailscale_* >/dev/null 2>&1
 	rm -rf /koolshare/scripts/uninstall_tailscale.sh >/dev/null 2>&1
 	rm -rf /koolshare/webs/Module_tailscale.asp >/dev/null 2>&1
@@ -201,6 +225,9 @@ install_now(){
 	if [ "$(dbus get tailscale_enable)" == "1" -a -f "/koolshare/scripts/tailscale_config" ];then
 		echo_date "重新开启插件..."
 		/koolshare/scripts/tailscale_config start >/dev/null 2>&1
+		if [ "$(dbus get tailscale_route_enable)" == "1" -a -x "/koolshare/scripts/tailscale_route.sh" ];then
+			/koolshare/scripts/tailscale_route.sh cli apply_silent >/dev/null 2>&1 &
+		fi
 	fi
 
 	# finish
